@@ -1,7 +1,8 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 import fs from 'fs';
+import { isIP } from 'net';
 import path from 'path';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -43,9 +44,72 @@ export function firebaseAdmin() {
   return getAuth(app);
 }
 
+export function getTrustProxyHops(): number {
+  const configured = process.env.TRUST_PROXY_HOPS?.trim();
+  if (configured === '0') return 0;
+  if (configured && /^[1-9]\d*$/.test(configured)) return Number(configured);
+  const behindManagedProxy = Boolean(
+    process.env.VERCEL ||
+    process.env.K_SERVICE ||
+    process.env.K_REVISION ||
+    process.env.CLOUD_RUN_JOB ||
+    process.env.RENDER ||
+    process.env.FLY_APP_NAME
+  );
+  return behindManagedProxy ? 1 : 0;
+}
+
 export function configureProxy(app: ReturnType<typeof express>) {
-  const hops = process.env.VERCEL ? '1' : process.env.TRUST_PROXY_HOPS;
-  if (hops && /^[1-9]\d*$/.test(hops)) app.set('trust proxy', Number(hops));
+  const hops = getTrustProxyHops();
+  app.set('trust proxy', hops > 0 ? hops : false);
+}
+
+function extractForwardedClientIp(header: string | undefined, trustedHops: number): string | null {
+  if (!header || trustedHops <= 0) return null;
+  const ips: string[] = [];
+  for (const part of header.split(',')) {
+    const match = part.match(/(?:^|;)\s*for\s*=\s*(?:"([^"]+)"|([^;\s]+))/i);
+    if (!match) continue;
+    let candidate = (match[1] ?? match[2] ?? '').trim();
+    if (!candidate) continue;
+    if (candidate.startsWith('[')) {
+      const endBracket = candidate.indexOf(']');
+      if (endBracket === -1) continue;
+      candidate = candidate.slice(1, endBracket);
+    } else if (candidate.includes(':') && candidate.indexOf(':') === candidate.lastIndexOf(':')) {
+      candidate = candidate.slice(0, candidate.lastIndexOf(':'));
+    }
+    if (isIP(candidate) !== 0) {
+      ips.push(candidate);
+    }
+  }
+  if (ips.length === 0) return null;
+  return ips[Math.max(0, ips.length - trustedHops)];
+}
+
+export function createRateLimiter(limit: number, message = 'Too many requests. Try again in a minute.') {
+  const trustedHops = getTrustProxyHops();
+  return rateLimit({
+    windowMs: 60_000,
+    limit,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req: Request) => {
+      const socketAddr = req.socket?.remoteAddress;
+      let rawIp = req.ip;
+      if (trustedHops > 0 && (!rawIp || rawIp === socketAddr)) {
+        const forwardedHeader = req.get('Forwarded');
+        const forwardedIp = extractForwardedClientIp(forwardedHeader, trustedHops);
+        if (forwardedIp) rawIp = forwardedIp;
+      }
+      const candidate = rawIp || socketAddr;
+      if (candidate && isIP(candidate) !== 0) {
+        return ipKeyGenerator(candidate);
+      }
+      return 'unknown';
+    },
+    message: { error: message },
+  });
 }
 
 export function apiSecurity(limit: number) {
@@ -76,9 +140,7 @@ export function apiSecurity(limit: number) {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
-  router.use(rateLimit({ windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
-    message: { error: 'Too many requests. Try again in a minute.' },
-  }));
+  router.use(createRateLimiter(limit));
   router.use(express.json({ limit: '256kb' }));
   router.use((error: { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
     const status = error.status === 413 ? 413 : 400;

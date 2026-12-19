@@ -1,10 +1,17 @@
 import { FieldValue } from 'firebase/firestore';
 import { z } from 'zod';
 
+function isFirestoreFieldValue(value: unknown): value is FieldValue {
+  if (value instanceof FieldValue) return true;
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { _methodName?: unknown; isEqual?: unknown };
+  return typeof candidate._methodName === 'string' && typeof candidate.isEqual === 'function';
+}
+
 export const documentId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const uid = z.string().min(1).max(128);
-const date = z.iso.date();
-const timestamp = z.custom<FieldValue>(value => value instanceof FieldValue);
+const date = z.iso.date('Please choose a valid date (YYYY-MM-DD).');
+const timestamp = z.custom<FieldValue>(isFirestoreFieldValue, 'Invalid server timestamp.');
 const progress = z.number().min(0).max(100);
 const xp = z.number().min(0);
 const level = z.number().int().min(1);
@@ -16,14 +23,17 @@ export const projectProgress = z.object({
 });
 export const projectWrite = projectProgress.omit({ completedAt: true }).extend({
   userId: uid,
-  name: z.string().trim().min(1).max(100),
-  description: z.string().max(2000),
-  goal: z.string().max(500),
+  name: z.string().trim().min(1, 'Quest name is required.').max(100, 'Quest name must be 100 characters or fewer.'),
+  description: z.string().max(2000, 'Description must be 2000 characters or fewer.'),
+  goal: z.string().max(500, 'Main quest must be 500 characters or fewer.'),
   startDate: date,
   targetDate: date,
   createdAt: timestamp,
   lastProcessed: timestamp.optional(),
-}).refine(project => project.targetDate >= project.startDate);
+}).refine(project => project.targetDate >= project.startDate, {
+  message: 'Target date must be on or after the start date.',
+  path: ['targetDate'],
+});
 
 export const dailyCheckWrite = z.object({
   projectId: documentId,

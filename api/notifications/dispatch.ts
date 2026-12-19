@@ -1,8 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import crypto from 'crypto';
 import helmet from 'helmet';
-import { rateLimit } from 'express-rate-limit';
-import { configureProxy, referrerPolicy } from '../../backend/security';
+import { configureProxy, createRateLimiter, referrerPolicy } from '../../backend/security';
 import {
   firebaseAdminServices,
   getLocalDateAndMinutes,
@@ -202,7 +201,7 @@ const app = express();
 app.disable('x-powered-by');
 configureProxy(app);
 app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: referrerPolicy } }));
-app.use(rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false }));
+app.use(createRateLimiter(10));
 app.get('*', handleDispatch);
 app.post('*', handleDispatch);
 

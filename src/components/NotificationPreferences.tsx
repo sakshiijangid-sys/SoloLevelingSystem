@@ -32,6 +32,9 @@ interface NotificationConfig {
   webPushConfigured: boolean;
   vapidPublicKey: string | null;
   emailConfigured: boolean;
+  emailSenderWarning?: string | null;
+  adminConfigured?: boolean;
+  cronConfigured?: boolean;
 }
 
 const LEAD_OPTIONS = [
@@ -305,7 +308,7 @@ export default function NotificationPreferences() {
               Email Reminders
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400 break-all">
-              Sent to {user.email} when your browser is closed
+              Sent to {user.email} at your set time with the quest and task name, even when the site is closed
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -375,16 +378,24 @@ export default function NotificationPreferences() {
           </label>
         </div>
 
-        {config && (!config.webPushConfigured || !config.emailConfigured) && (
-          <div className="p-3.5 rounded-xl bg-gray-100 dark:bg-zinc-900/70 border border-gray-200 dark:border-zinc-800 text-xs text-gray-600 dark:text-gray-400 leading-relaxed space-y-1">
-            <p className="font-semibold text-gray-800 dark:text-gray-200">Server setup required for background delivery:</p>
-            {!config.webPushConfigured && (
-              <p>Add <code className="font-mono">VAPID_PUBLIC_KEY</code>, <code className="font-mono">VAPID_PRIVATE_KEY</code>, and <code className="font-mono">VAPID_SUBJECT</code> in your hosting environment variables.</p>
-            )}
+        {config && (!config.webPushConfigured || !config.emailConfigured || config.emailSenderWarning || config.adminConfigured === false || config.cronConfigured === false) && (
+          <div className="p-3.5 rounded-xl bg-gray-100 dark:bg-zinc-900/70 border border-gray-200 dark:border-zinc-800 text-xs text-gray-600 dark:text-gray-400 leading-relaxed space-y-1.5">
+            <p className="font-semibold text-gray-800 dark:text-gray-200">Server setup required for automated background delivery:</p>
             {!config.emailConfigured && (
-              <p>Add <code className="font-mono">RESEND_API_KEY</code> and <code className="font-mono">REMINDER_FROM_EMAIL</code> to send reminder emails when browsers are closed.</p>
+              <p>Add <code className="font-mono">RESEND_API_KEY</code> and <code className="font-mono">REMINDER_FROM_EMAIL</code> in your host environment variables.</p>
             )}
-            <p>Schedule a cron job every 5 minutes to call <code className="font-mono">/api/notifications/dispatch</code> with <code className="font-mono">Authorization: Bearer CRON_SECRET</code>.</p>
+            {config.emailSenderWarning && (
+              <p className="text-amber-700 dark:text-amber-300 font-medium">{config.emailSenderWarning}</p>
+            )}
+            {config.adminConfigured === false && (
+              <p>Add <code className="font-mono">FIREBASE_SERVICE_ACCOUNT_JSON</code> on your server so the scheduler can read due tasks while browsers are closed.</p>
+            )}
+            {config.cronConfigured === false && (
+              <p>Add <code className="font-mono">CRON_SECRET</code> (at least 16 characters) and run a scheduler calling <code className="font-mono">/api/notifications/dispatch</code> with <code className="font-mono">Authorization: Bearer CRON_SECRET</code>.</p>
+            )}
+            {!config.webPushConfigured && (
+              <p>For Web Push alerts, add <code className="font-mono">VAPID_PUBLIC_KEY</code>, <code className="font-mono">VAPID_PRIVATE_KEY</code>, and <code className="font-mono">VAPID_SUBJECT</code>.</p>
+            )}
           </div>
         )}
       </fieldset>

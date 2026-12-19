@@ -96,9 +96,12 @@ app.post('*', async (req, res) => {
     } else {
       const outcome = await sendReminderEmail({
         to: email,
-        subject: 'Test Reminder — Solo Leveling System',
+        subject: 'Quest Reminder Test — Solo Leveling System',
         heading: 'Email reminders are active',
-        body: 'You will receive task reminders in this inbox whenever a scheduled quest reminder is due, even when your browser is closed.',
+        body: 'You will receive automated task reminders in this inbox at each scheduled time with your exact quest and task name, even when your browser is closed.',
+        questName: 'Sample Quest',
+        taskName: 'Complete daily training check-in',
+        scheduledTime: '09:00',
         actionUrl: `${appUrl}/today`,
         actionLabel: "Open Today's Tasks",
       });

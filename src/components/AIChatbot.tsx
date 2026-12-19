@@ -347,7 +347,8 @@ export default function AIChatbot() {
                   completed: false,
                   date: format(taskDate, 'yyyy-MM-dd'),
                   createdAt: serverTimestamp(),
-                  reminderTime: task.reminderTime || null
+                  reminderTime: task.reminderTime || null,
+                  projectName: questName.slice(0, 100),
                 }));
               }
               await batch.commit();

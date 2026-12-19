@@ -1,6 +1,11 @@
 import express from 'express';
 import { configureProxy, apiSecurity } from '../../backend/security';
-import { getVapidConfig, isEmailConfigured } from '../../backend/notifications';
+import {
+  getReminderEmailWarning,
+  getVapidConfig,
+  hasAdminCredentials,
+  isEmailConfigured,
+} from '../../backend/notifications';
 
 const app = express();
 app.disable('x-powered-by');
@@ -13,6 +18,9 @@ app.get('*', (_req, res) => {
     webPushConfigured: vapid.configured,
     vapidPublicKey: vapid.publicKey || null,
     emailConfigured: isEmailConfigured(),
+    emailSenderWarning: getReminderEmailWarning(),
+    adminConfigured: hasAdminCredentials(),
+    cronConfigured: (process.env.CRON_SECRET || '').trim().length >= 16,
   });
 });
 

@@ -2,7 +2,7 @@ import { memo, useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Project } from '../types';
 import RPGProgressBar from './RPGProgressBar';
-import { Calendar, ArrowUpRight } from 'lucide-react';
+import { Calendar, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export interface QuestGalleryProps {
@@ -93,7 +93,7 @@ export const QuestGalleryCard = memo(function QuestGalleryCard({
           navigate(`/project/${project.id}`);
         }
       }}
-      className={`group relative flex flex-col justify-between w-[84vw] xs:w-[310px] sm:w-[360px] md:w-[390px] max-w-[390px] shrink-0 snap-start rounded-3xl border bg-white/80 dark:bg-zinc-950/85 backdrop-blur-md overflow-hidden transition-all duration-300 select-none cursor-pointer ${glowBorderClass}`}
+      className={`group relative flex flex-col justify-between w-[86vw] max-w-[360px] sm:w-[340px] md:w-[380px] shrink-0 snap-start rounded-3xl border bg-white/80 dark:bg-zinc-950/85 backdrop-blur-md overflow-hidden transition-all duration-300 select-none cursor-pointer ${glowBorderClass}`}
     >
       {/* Asymmetric Top Accent Strip / Corner Cutout Marker */}
       <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-transparent via-current to-transparent opacity-40 z-20" />
@@ -115,7 +115,7 @@ export const QuestGalleryCard = memo(function QuestGalleryCard({
               {rankInfo.rank}
             </span>
             <span className="text-[10px] font-mono text-zinc-600 dark:text-zinc-300 font-bold uppercase tracking-widest hidden sm:inline">
-              // {rankInfo.label}
+              {rankInfo.label}
             </span>
           </div>
         </div>
@@ -216,16 +216,48 @@ export default function QuestGallery({
       ? 'text-rose-500 dark:text-rose-400'
       : 'text-gray-900 dark:text-white';
 
+  const scrollByCard = (direction: 'left' | 'right') => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distance = Math.max(280, el.clientWidth * 0.8);
+    el.scrollBy({ left: direction === 'left' ? -distance : distance, behavior: 'smooth' });
+  };
+
   return (
     <section className="space-y-4 sm:space-y-6">
       {/* Modern Asymmetric Section Header */}
-      <div className="flex items-center gap-3">
-        <div className={`w-2.5 h-7 sm:h-9 ${badgeColor} rounded-full shrink-0 shadow-sm`} />
-        <div>
-          <h2 className={`text-xs sm:text-sm md:text-base font-normal uppercase tracking-wider font-heading ${titleColor}`}>
-            {title}
-          </h2>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={`w-2.5 h-7 sm:h-9 ${badgeColor} rounded-full shrink-0 shadow-sm`} />
+          <div>
+            <h2 className={`text-xs sm:text-sm md:text-base font-normal uppercase tracking-wider font-heading ${titleColor}`}>
+              {title}
+            </h2>
+          </div>
         </div>
+
+        {!loading && quests.length > 1 && (canScrollLeft || canScrollRight) && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollByCard('left')}
+              disabled={!canScrollLeft}
+              aria-label={`Scroll ${title} left`}
+              className="min-w-[40px] min-h-[40px] rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:bg-gray-100 dark:hover:bg-zinc-900 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollByCard('right')}
+              disabled={!canScrollRight}
+              aria-label={`Scroll ${title} right`}
+              className="min-w-[40px] min-h-[40px] rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:bg-gray-100 dark:hover:bg-zinc-900 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Gallery Reel Carousel Container */}

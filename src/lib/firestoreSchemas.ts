@@ -72,3 +72,24 @@ export const chatMessageWrite = z.object({
   text: z.string().min(1).max(32000),
   createdAt: timestamp,
 });
+
+export const notificationSettingsWrite = z.object({
+  userId: uid,
+  emailEnabled: z.boolean(),
+  webPushEnabled: z.boolean(),
+  timezone: z.string().min(1).max(80),
+  leadMinutes: z.number().int().min(0).max(120),
+  updatedAt: timestamp,
+});
+
+export const pushSubscriptionWrite = z.object({
+  userId: uid,
+  endpoint: z.string().url().max(1500).refine(url => url.startsWith('https://')),
+  keys: z.object({
+    p256dh: z.string().min(10).max(256),
+    auth: z.string().min(10).max(256),
+  }).strict(),
+  userAgent: z.string().max(256),
+  createdAt: timestamp,
+});
+

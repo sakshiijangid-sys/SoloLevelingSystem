@@ -116,6 +116,10 @@ export default function ProjectDetail() {
       }
       setLoading(false);
     }, (error) => {
+      if ((error as { code?: string })?.code === 'permission-denied') {
+        navigate('/', { replace: true });
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, `projects/${id}`);
     });
 

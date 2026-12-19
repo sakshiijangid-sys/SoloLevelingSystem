@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Allow: /login
+Disallow: /account
+Disallow: /today
+Disallow: /new-project
+Disallow: /project/
+Disallow: /api/
+
+Sitemap: https://solo-leveling-system-xi.vercel.app/sitemap.xml

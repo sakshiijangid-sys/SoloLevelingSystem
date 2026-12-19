@@ -78,58 +78,73 @@ export default function Report() {
   useEffect(() => {
     if (authLoading || !id || !month || !user) return;
 
+    let unsubReport: (() => void) | undefined;
+
     const unsubProject = onSnapshot(doc(db, 'projects', id), (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        if (data.userId !== user.uid) {
-          navigate('/');
-          return;
-        }
-        setProject({ id: docSnap.id, ...data } as Project);
+      if (!docSnap.exists()) {
+        unsubReport?.();
+        navigate('/', { replace: true });
+        return;
+      }
+      const data = docSnap.data();
+      if (data.userId !== user.uid) {
+        unsubReport?.();
+        navigate('/', { replace: true });
+        return;
+      }
+      setProject({ id: docSnap.id, ...data } as Project);
+
+      if (!unsubReport) {
+        const reportId = `${id}_${month}`;
+        unsubReport = onSnapshot(doc(db, 'monthlyReports', reportId), (reportSnap) => {
+          if (reportSnap.exists()) {
+            setReport({ id: reportSnap.id, ...reportSnap.data() } as MonthlyReport);
+          } else {
+            const projectLevel = typeof data.level === 'number' ? data.level : 1;
+            const projectProgress = typeof data.progress === 'number' ? data.progress : 0;
+            const initialLevels: TaskLevel[] = [];
+            const maxLevel = Math.max(5, projectLevel);
+
+            for (let i = 1; i <= maxLevel; i++) {
+              const milestoneGoal = (i - 1) * 20;
+              const isCompleted = projectProgress >= milestoneGoal || i < projectLevel;
+
+              initialLevels.push({
+                id: `${id}_LVL_${i}_init`,
+                projectId: id,
+                name: `Level ${i}`,
+                isCompleted,
+                index: i
+              });
+            }
+
+            setDoc(doc(db, 'monthlyReports', reportId), reportWrite.parse({
+              projectId: id,
+              month,
+              levels: initialLevels,
+              summary: `Monthly progress report for ${month}`
+            })).catch(err => handleFirestoreError(err, OperationType.CREATE, `monthlyReports/${reportId}`));
+          }
+          setLoading(false);
+        }, (error) => {
+          if ((error as { code?: string })?.code === 'permission-denied') {
+            navigate('/', { replace: true });
+            return;
+          }
+          handleFirestoreError(error, OperationType.GET, `monthlyReports/${reportId}`);
+        });
       }
     }, (error) => {
+      if ((error as { code?: string })?.code === 'permission-denied') {
+        navigate('/', { replace: true });
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, `projects/${id}`);
-    });
-
-    const reportId = `${id}_${month}`;
-    const unsubReport = onSnapshot(doc(db, 'monthlyReports', reportId), (docSnap) => {
-      if (docSnap.exists()) {
-        setReport({ id: docSnap.id, ...docSnap.data() } as MonthlyReport);
-      } else {
-        // Initialize report if not exists
-        const projectLevel = project?.level || 1;
-        const initialLevels: TaskLevel[] = [];
-        // Create levels up to at least 5 or the current project level
-        const maxLevel = Math.max(5, projectLevel);
-        
-        for (let i = 1; i <= maxLevel; i++) {
-          const milestoneGoal = (i - 1) * 20;
-          const isCompleted = (project && project.progress >= milestoneGoal) || (i < projectLevel);
-          
-          initialLevels.push({
-            id: `${id}_LVL_${i}_init`,
-            projectId: id!,
-            name: `Level ${i}`,
-            isCompleted,
-            index: i
-          });
-        }
-
-        setDoc(doc(db, 'monthlyReports', reportId), reportWrite.parse({
-          projectId: id,
-          month,
-          levels: initialLevels,
-          summary: `Monthly progress report for ${month}`
-        })).catch(err => handleFirestoreError(err, OperationType.CREATE, `monthlyReports/${reportId}`));
-      }
-      setLoading(false);
-    }, (error) => {
-      handleFirestoreError(error, OperationType.GET, `monthlyReports/${reportId}`);
     });
 
     return () => {
       unsubProject();
-      unsubReport();
+      unsubReport?.();
     };
   }, [id, month, user, authLoading, navigate]);
 

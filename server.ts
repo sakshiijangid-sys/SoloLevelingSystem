@@ -6,6 +6,9 @@ import { GoogleGenAI } from '@google/genai';
 import helmet from 'helmet';
 import chat from './api/chat';
 import revokeSessions from './api/auth/revoke-sessions';
+import notificationConfig from './api/notifications/config';
+import notificationTest from './api/notifications/test';
+import notificationDispatch from './api/notifications/dispatch';
 import { configureProxy, apiSecurity, contentSecurityPolicy, referrerPolicy } from './backend/security';
 import { chatRequest } from './src/lib/chatSchemas';
 
@@ -19,7 +22,7 @@ app.disable('x-powered-by');
 configureProxy(app);
 const production = process.env.NODE_ENV === 'production';
 app.use(helmet({
-  contentSecurityPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+  contentSecurityPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin' },
   strictTransportSecurity: production,
   referrerPolicy: { policy: referrerPolicy },
 }));
@@ -31,10 +34,13 @@ if (production) {
 }
 
 app.use('/api/auth/revoke-sessions', revokeSessions);
+app.use('/api/notifications/config', notificationConfig);
+app.use('/api/notifications/test', notificationTest);
+app.use('/api/notifications/dispatch', notificationDispatch);
 app.use('/api/chat/stream', apiSecurity(15));
 
 
-const MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const MODELS = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
 // Streaming endpoint
 app.post('/api/chat/stream', async (req: Request, res: Response) => {

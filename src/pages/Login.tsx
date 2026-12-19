@@ -1,9 +1,15 @@
 import { useState, useEffect, ReactNode, FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import {
+  getMultiFactorResolver,
+  TotpMultiFactorGenerator,
+  type MultiFactorError,
+  type MultiFactorResolver,
+} from 'firebase/auth';
 import { useAuth, peekAuthReturnPath, consumeAuthReturnPath } from '../contexts/AuthContext';
+import { auth } from '../firebase';
 import {
   Loader2,
-  ExternalLink,
   Eye,
   EyeOff,
   Mail,
@@ -12,39 +18,46 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
+  ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 
-type AuthMode = 'signin' | 'signup' | 'reset';
+type AuthMode = 'signin' | 'signup' | 'reset' | 'mfa';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function GoogleLogo() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5 shrink-0">
-      <path
-        fill="#4285F4"
-        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.08.72-2.46 1.15-4.22 1.15-3.24 0-5.99-2.19-6.97-5.14H1.02v3.14C3.03 21.13 7.19 24 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.03 14c-.25-.72-.39-1.49-.39-2.29s.14-1.57.39-2.29V6.28H1.02A11.98 11.98 0 0 0 0 11.71c0 1.93.46 3.76 1.02 5.43L5.03 14Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.58c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.09 15.3 0 12 0 7.19 0 3.03 2.87 1.02 7.14l4.01 3.14c.98-2.95 3.73-5.7 6.97-5.7Z"
-      />
-    </svg>
-  );
+interface PasswordStrength {
+  score: number;
+  label: string;
+  barClass: string;
+  textClass: string;
+}
+
+function getPasswordStrength(value: string): PasswordStrength {
+  if (!value) {
+    return { score: 0, label: '', barClass: 'bg-gray-200 dark:bg-zinc-800', textClass: 'text-gray-500' };
+  }
+  let score = 0;
+  if (value.length >= 6) score += 1;
+  if (value.length >= 10) score += 1;
+  if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1;
+  if (/\d/.test(value) || /[^A-Za-z0-9]/.test(value)) score += 1;
+
+  if (score <= 1) {
+    return { score: 1, label: 'Weak', barClass: 'bg-rose-500', textClass: 'text-rose-600 dark:text-rose-400' };
+  }
+  if (score === 2) {
+    return { score: 2, label: 'Fair', barClass: 'bg-amber-500', textClass: 'text-amber-600 dark:text-amber-400' };
+  }
+  if (score === 3) {
+    return { score: 3, label: 'Good', barClass: 'bg-blue-500', textClass: 'text-blue-600 dark:text-blue-400' };
+  }
+  return { score: 4, label: 'Strong', barClass: 'bg-emerald-500', textClass: 'text-emerald-600 dark:text-emerald-400' };
 }
 
 export default function Login() {
   const {
-    signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
     sendPasswordReset,
@@ -61,11 +74,15 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
+  const [mfaResolver, setMfaResolver] = useState<MultiFactorResolver | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localError, setLocalError] = useState<ReactNode | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -74,7 +91,8 @@ export default function Login() {
   const rawFrom = location.state?.from?.pathname || savedReturnPath || '/';
   const from = rawFrom === '/login' ? '/' : rawFrom;
 
-  // Redirect cleanly as soon as auth resolves and a user session is active
+  const strength = getPasswordStrength(password);
+
   useEffect(() => {
     if (!authLoading && user) {
       const consumedPath = consumeAuthReturnPath();
@@ -84,7 +102,21 @@ export default function Login() {
     }
   }, [authLoading, user, navigate, location.state]);
 
-  // Surface any redirect/session error detected during startup hydration
+  useEffect(() => {
+    if (!cooldownUntil) {
+      setCooldownSeconds(0);
+      return;
+    }
+    const update = () => {
+      const remaining = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldownSeconds(remaining);
+      if (remaining === 0) setCooldownUntil(0);
+    };
+    update();
+    const timer = window.setInterval(update, 500);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntil]);
+
   useEffect(() => {
     if (!authError) return;
     if (authError.includes('auth/unauthorized-domain')) {
@@ -99,28 +131,6 @@ export default function Login() {
           </code>
         </div>
       );
-    } else if (
-      authError.includes('auth/access-denied') ||
-      authError.includes('auth/admin-restricted-operation') ||
-      authError.includes('auth/operation-not-allowed')
-    ) {
-      setLocalError(
-        <div className="text-left space-y-1.5">
-          <p className="font-bold">Google OAuth Restricted for This Email</p>
-          <p className="text-xs leading-relaxed">
-            Sign in or create an account with <b>Email &amp; Password</b> right here, or switch your Google Cloud OAuth Consent Screen from <b>Testing</b> to <b>In production</b>.
-          </p>
-        </div>
-      );
-    } else if (authError.includes('REDIRECT_STATE_LOST') || authError.includes('missing initial state')) {
-      setLocalError(
-        <div className="text-left space-y-1.5">
-          <p className="font-bold">Browser Blocked Google Redirect Session</p>
-          <p className="text-xs leading-relaxed">
-            Your browser cleared cross-site redirect storage on return. Sign in using <b>Email &amp; Password</b> above, or allow pop-ups and tap <b>Continue with Google</b>.
-          </p>
-        </div>
-      );
     } else {
       setLocalError(authError);
     }
@@ -131,13 +141,17 @@ export default function Login() {
     setLocalError(null);
     setStatusMessage(null);
     clearAuthError();
+    if (nextMode !== 'mfa') {
+      setMfaResolver(null);
+      setMfaCode('');
+    }
   };
 
   const isVerifying = authLoading || verifying || Boolean(user);
 
-  const mapFirebaseAuthError = (err: any): ReactNode => {
-    const code = err?.code || '';
-    const msg = err?.message || '';
+  const mapFirebaseAuthError = (err: unknown): ReactNode => {
+    const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    const msg = typeof err === 'object' && err !== null && 'message' in err ? String((err as { message?: unknown }).message) : '';
 
     switch (code) {
       case 'auth/invalid-email':
@@ -149,21 +163,21 @@ export default function Login() {
       case 'auth/invalid-credential':
         return 'Incorrect email or password. Double-check your credentials or create a new account.';
       case 'auth/email-already-in-use':
-        return 'An account already exists with this email. Switch to Sign In or use Continue with Google.';
+        return 'An account already exists with this email. Switch to Sign In or reset your password.';
       case 'auth/weak-password':
         return 'Password is too weak. Choose at least 6 characters with a mix of letters and numbers.';
       case 'auth/too-many-requests':
-        return 'Too many attempts from this device. Wait a short moment before trying again.';
+        return 'Too many attempts from this device. Wait a moment before trying again.';
       case 'auth/network-request-failed':
-        return 'Network error while reaching Firebase Authentication. Check your internet connection and retry.';
-      case 'auth/account-exists-with-different-credential':
-        return 'An account already exists with this email under another sign-in method. Sign in with that method first.';
+        return 'Network error while reaching authentication servers. Check your connection and retry.';
+      case 'auth/invalid-verification-code':
+        return 'Invalid 6-digit authenticator code. Check your app and try again.';
       case 'auth/operation-not-allowed':
         return (
           <div className="text-left space-y-1.5">
-            <p className="font-bold">Sign-In Method Not Enabled Yet</p>
+            <p className="font-bold">Email Sign-In Not Enabled Yet</p>
             <p className="text-xs leading-relaxed">
-              Enable <b>Email/Password</b> under Firebase Console &gt; Authentication &gt; Sign-in method, and ensure <b>Enable create (sign-up)</b> is turned on.
+              Enable <b>Email/Password</b> under Firebase Console &gt; Authentication &gt; Sign-in method.
             </p>
           </div>
         );
@@ -180,10 +194,40 @@ export default function Login() {
           </div>
         );
       default:
-        if (msg.includes('access_denied')) {
-          return 'Google blocked access for this email while OAuth Consent Screen is in Testing mode. Use Email & Password or publish OAuth to Production.';
-        }
         return code ? `${code}: ${msg || 'Authentication failed.'}` : (msg || 'Authentication failed. Please try again.');
+    }
+  };
+
+  const handleMfaSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!mfaResolver) return;
+    setLocalError(null);
+    setStatusMessage(null);
+
+    const cleanedCode = mfaCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanedCode.length !== 6) {
+      setLocalError('Enter the 6-digit verification code from your authenticator app.');
+      return;
+    }
+
+    const totpHint = mfaResolver.hints.find(
+      (hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID
+    );
+    if (!totpHint) {
+      setLocalError('No supported authenticator factor found for this account.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const assertion = TotpMultiFactorGenerator.assertionForSignIn(totpHint.uid, cleanedCode);
+      await mfaResolver.resolveSignIn(assertion);
+      setMfaResolver(null);
+      setMfaCode('');
+    } catch (err) {
+      setLocalError(mapFirebaseAuthError(err));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -193,9 +237,8 @@ export default function Login() {
     setStatusMessage(null);
     clearAuthError();
 
-    if (Date.now() < cooldownUntil) {
-      const waitSeconds = Math.ceil((cooldownUntil - Date.now()) / 1000);
-      setLocalError(`Please wait ${waitSeconds}s before trying again.`);
+    if (cooldownSeconds > 0) {
+      setLocalError(`Please wait ${cooldownSeconds}s before trying again.`);
       return;
     }
 
@@ -210,7 +253,7 @@ export default function Login() {
       try {
         await sendPasswordReset(trimmedEmail);
         setStatusMessage(`Password reset instructions were sent to ${trimmedEmail}. Check your inbox and spam folder.`);
-      } catch (err: any) {
+      } catch (err) {
         setLocalError(mapFirebaseAuthError(err));
       } finally {
         setIsSubmitting(false);
@@ -237,7 +280,22 @@ export default function Login() {
       }
       setFailedAttempts(0);
       setCooldownUntil(0);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/multi-factor-auth-required') {
+        try {
+          const resolver = getMultiFactorResolver(auth, err as MultiFactorError);
+          setMfaResolver(resolver);
+          setMfaCode('');
+          setMode('mfa');
+          setStatusMessage('Enter the 6-digit code from your authenticator app to finish signing in.');
+          return;
+        } catch (resolverErr) {
+          setLocalError(mapFirebaseAuthError(resolverErr));
+          return;
+        }
+      }
+
       const nextFailures = failedAttempts + 1;
       setFailedAttempts(nextFailures);
       if (nextFailures >= 3) {
@@ -250,133 +308,23 @@ export default function Login() {
     }
   };
 
-  const handleGoogleSignIn = async (popupOnly = false, forceRedirect = false) => {
-    setIsSubmitting(true);
-    setLocalError(null);
-    setStatusMessage(null);
-    clearAuthError();
-
-    try {
-      await signInWithGoogle(from, { popupOnly, forceRedirect });
-    } catch (err: any) {
-      const code = err?.code || '';
-      const msg = err?.message || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setLocalError(
-          <div className="text-left space-y-1.5">
-            <p className="font-bold">Google Sign-In Closed Before Completing</p>
-            <p className="text-xs leading-relaxed">
-              If Google showed <b>"Access blocked"</b> for this email, switch your Google Cloud OAuth consent screen to <b>In production</b>, or sign in with <b>Email &amp; Password</b> above.
-            </p>
-          </div>
-        );
-      } else if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment' ||
-        msg.includes('POPUP_AND_REDIRECT_BLOCKED')
-      ) {
-        setLocalError(
-          <div className="text-left space-y-2.5">
-            <p className="font-bold">Pop-up Blocked by Browser</p>
-            <p className="text-xs leading-relaxed">
-              Allow pop-ups for <code className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono">{window.location.hostname}</code> or use Email &amp; Password above:
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <button
-                type="button"
-                onClick={() => handleGoogleSignIn(true, false)}
-                className="flex-1 min-h-[44px] bg-purple-600 hover:bg-purple-700 text-white text-xs py-2.5 px-4 rounded-xl font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Retry Pop-up
-              </button>
-              <button
-                type="button"
-                onClick={() => handleGoogleSignIn(false, true)}
-                className="flex-1 min-h-[44px] bg-gray-900/10 dark:bg-white/10 hover:bg-gray-900/20 dark:hover:bg-white/20 text-xs py-2.5 px-4 rounded-xl font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Try Redirect
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.open(window.location.href, '_blank')}
-              className="w-full min-h-[40px] bg-gray-900/5 dark:bg-white/5 hover:bg-gray-900/10 dark:hover:bg-white/10 text-xs py-2 px-4 rounded-xl font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Open in System Browser
-            </button>
-          </div>
-        );
-      } else {
-        setLocalError(mapFirebaseAuthError(err));
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-white dark:bg-black text-gray-900 dark:text-white pt-24 sm:pt-28 pb-12 px-4 sm:px-6 lg:px-10 relative overflow-hidden transition-colors duration-300 flex items-center">
-      {/* Subtle Ambient Backdrop */}
+    <div className="min-h-screen bg-white dark:bg-black text-gray-900 dark:text-white pt-20 sm:pt-24 pb-12 px-4 sm:px-6 lg:px-10 relative overflow-hidden transition-colors duration-300 flex items-center">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(147,51,234,0.12),transparent_55%)] pointer-events-none" />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(59,130,246,0.08),transparent_55%)] pointer-events-none" />
 
-      <div className="max-w-5xl w-full mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
-        {/* Left Asymmetric Editorial Anchor */}
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
-          className="lg:col-span-5 text-left space-y-6"
-        >
-          <div className="space-y-3">
-            <p className="text-xs font-mono uppercase tracking-[0.18em] text-purple-600 dark:text-purple-400">
-              Account Access
-            </p>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-heading leading-snug text-gray-900 dark:text-white [text-wrap:balance]">
-              Solo Leveling System
-            </h1>
-            <p className="text-base sm:text-lg text-gray-600 dark:text-gray-300 leading-relaxed max-w-md">
-              Sign in with your email or Google account to sync quests, daily streaks, and monthly progress across every device.
-            </p>
-          </div>
-
-          <div className="pt-2 space-y-4 border-t border-gray-200 dark:border-zinc-800">
-            <div className="pt-4">
-              <p className="text-xs font-mono uppercase tracking-wider text-gray-900 dark:text-gray-100">
-                01. Universal Access
-              </p>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                Create an account with any email address or continue with Google on desktop and mobile.
-              </p>
-            </div>
-            <div className="pt-4 border-t border-gray-200 dark:border-zinc-800">
-              <p className="text-xs font-mono uppercase tracking-wider text-gray-900 dark:text-gray-100">
-                02. Persistent Progress
-              </p>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                Your quests, daily XP bonuses, and analytics remain private and synced to your account.
-              </p>
-            </div>
-            <div className="pt-4 border-t border-gray-200 dark:border-zinc-800">
-              <p className="text-xs font-mono uppercase tracking-wider text-gray-900 dark:text-gray-100">
-                03. Instant Recovery
-              </p>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                Reset your password anytime directly from the sign-in panel.
-              </p>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Right Asymmetric Auth Panel (Single Elevation) */}
+      <div className="max-w-md w-full mx-auto relative z-10">
+        {/* Centered Auth Panel */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, delay: 0.05 }}
-          className="lg:col-span-7"
+          transition={{ duration: 0.25 }}
+          className="w-full"
         >
-          <div className="bg-white dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6 transition-colors">
+          <div className="bg-white dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-2xl p-5 sm:p-8 shadow-sm space-y-6 transition-colors">
+            <h1 className="text-base sm:text-lg font-heading text-center text-gray-900 dark:text-white leading-snug">
+              Solo Leveling System
+            </h1>
             {isVerifying ? (
               <div className="py-14 flex flex-col items-center justify-center text-center space-y-4">
                 <Loader2 className="w-9 h-9 text-purple-600 dark:text-purple-400 animate-spin" />
@@ -391,14 +339,17 @@ export default function Login() {
               </div>
             ) : (
               <>
-                {mode === 'reset' ? (
-                  <div className="flex items-center justify-between gap-4 pb-3 border-b border-gray-200 dark:border-zinc-800">
+                {mode === 'reset' || mode === 'mfa' ? (
+                  <div className="flex items-start justify-between gap-4 pb-3 border-b border-gray-200 dark:border-zinc-800">
                     <div>
-                      <h2 className="text-base sm:text-lg font-heading text-gray-900 dark:text-white">
-                        Reset Password
+                      <h2 className="text-sm sm:text-base font-heading text-gray-900 dark:text-white flex items-center gap-2">
+                        {mode === 'mfa' ? <ShieldCheck className="w-5 h-5 text-purple-600 dark:text-purple-400 shrink-0" /> : null}
+                        <span>{mode === 'mfa' ? 'Two-Factor Check' : 'Reset Password'}</span>
                       </h2>
                       <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        Enter your account email to receive a reset link.
+                        {mode === 'mfa'
+                          ? 'Enter the 6-digit code from your authenticator app.'
+                          : 'Enter your account email to receive a reset link.'}
                       </p>
                     </div>
                     <button
@@ -421,7 +372,7 @@ export default function Login() {
                       role="tab"
                       aria-selected={mode === 'signin'}
                       onClick={() => switchMode('signin')}
-                      className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
+                      className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
                         mode === 'signin'
                           ? 'bg-white dark:bg-zinc-800 text-gray-900 dark:text-white shadow-xs'
                           : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
@@ -434,7 +385,7 @@ export default function Login() {
                       role="tab"
                       aria-selected={mode === 'signup'}
                       onClick={() => switchMode('signup')}
-                      className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
+                      className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
                         mode === 'signup'
                           ? 'bg-white dark:bg-zinc-800 text-gray-900 dark:text-white shadow-xs'
                           : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
@@ -445,163 +396,232 @@ export default function Login() {
                   </div>
                 )}
 
-                {localError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2.5 bg-red-500/10 border border-red-500/25 p-3.5 rounded-xl text-red-700 dark:text-red-300 text-xs sm:text-sm leading-relaxed"
-                  >
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
-                    <div className="flex-1 min-w-0">{localError}</div>
-                  </div>
-                )}
-
-                {statusMessage && (
-                  <div
-                    role="status"
-                    className="flex items-start gap-2.5 bg-emerald-500/10 border border-emerald-500/25 p-3.5 rounded-xl text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm leading-relaxed"
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" />
-                    <div className="flex-1 min-w-0">{statusMessage}</div>
-                  </div>
-                )}
-
-                <form onSubmit={handleEmailSubmit} className="space-y-4" noValidate>
-                  {mode === 'signup' && (
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="login-display-name"
-                        className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-                      >
-                        Display Name
-                      </label>
-                      <div className="relative">
-                        <UserIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="login-display-name"
-                          name="displayName"
-                          type="text"
-                          autoComplete="name"
-                          maxLength={60}
-                          value={displayName}
-                          onChange={(e) => setDisplayName(e.target.value)}
-                          placeholder="Your name"
-                          disabled={isSubmitting}
-                          className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
-                        />
-                      </div>
-                    </div>
+                <AnimatePresence mode="wait">
+                  {localError && (
+                    <motion.div
+                      key="auth-error"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      role="alert"
+                      className="flex items-start gap-2.5 bg-red-500/10 border border-red-500/25 p-3.5 rounded-xl text-red-700 dark:text-red-300 text-xs sm:text-sm leading-relaxed"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
+                      <div className="flex-1 min-w-0">{localError}</div>
+                    </motion.div>
                   )}
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="login-email"
-                      className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                  {statusMessage && (
+                    <motion.div
+                      key="auth-status"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      role="status"
+                      className="flex items-start gap-2.5 bg-emerald-500/10 border border-emerald-500/25 p-3.5 rounded-xl text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm leading-relaxed"
                     >
-                      Email Address
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="login-email"
-                        name="email"
-                        type="email"
-                        autoComplete="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        disabled={isSubmitting}
-                        className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
-                      />
-                    </div>
-                  </div>
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" />
+                      <div className="flex-1 min-w-0">{statusMessage}</div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
-                  {mode !== 'reset' && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
+                <AnimatePresence mode="wait">
+                  {mode === 'mfa' ? (
+                    <motion.form
+                      key="mfa-form"
+                      initial={{ opacity: 0, x: 10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      transition={{ duration: 0.18 }}
+                      onSubmit={handleMfaSubmit}
+                      className="space-y-4"
+                      noValidate
+                    >
+                      <div className="space-y-1.5">
                         <label
-                          htmlFor="login-password"
+                          htmlFor="login-mfa-code"
                           className="block text-sm font-medium text-gray-700 dark:text-gray-300"
                         >
-                          Password
+                          6-Digit Authenticator Code
                         </label>
-                        {mode === 'signin' && (
-                          <button
-                            type="button"
-                            onClick={() => switchMode('reset')}
-                            className="text-xs font-medium text-purple-600 dark:text-purple-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
-                          >
-                            Forgot password?
-                          </button>
-                        )}
+                        <div className="relative">
+                          <KeyRound className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="login-mfa-code"
+                            name="mfaCode"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            required
+                            value={mfaCode}
+                            onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="123456"
+                            disabled={isSubmitting}
+                            className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-base font-mono tracking-[0.28em] focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
+                          />
+                        </div>
                       </div>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          id="login-password"
-                          name="password"
-                          type={showPassword ? 'text' : 'password'}
-                          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                          required
-                          minLength={mode === 'signup' ? 6 : undefined}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder={mode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
-                          disabled={isSubmitting}
-                          className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((prev) => !prev)}
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
-                        >
-                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-                  )}
 
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full min-h-[46px] bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-xl font-semibold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
-                  >
-                    {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>
-                      {mode === 'signin'
-                        ? 'Sign In'
-                        : mode === 'signup'
-                          ? 'Create Account'
-                          : 'Send Reset Link'}
-                    </span>
-                  </button>
-                </form>
-
-                {mode !== 'reset' && (
-                  <>
-                    <div className="relative flex items-center py-1">
-                      <div className="flex-grow border-t border-gray-200 dark:border-zinc-800" />
-                      <span className="px-3 text-xs font-mono uppercase tracking-wider text-gray-400 dark:text-zinc-500">
-                        or
-                      </span>
-                      <div className="flex-grow border-t border-gray-200 dark:border-zinc-800" />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleGoogleSignIn(false, false)}
-                      disabled={isSubmitting}
-                      className="w-full min-h-[46px] bg-white dark:bg-zinc-900 hover:bg-gray-50 dark:hover:bg-zinc-800 text-gray-900 dark:text-white border border-gray-300 dark:border-zinc-700 px-6 py-3 rounded-xl font-semibold text-sm sm:text-base flex items-center justify-center gap-3 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || mfaCode.length !== 6}
+                        className="w-full min-h-[46px] bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-xl font-semibold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+                      >
+                        {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <span>Verify &amp; Sign In</span>
+                      </button>
+                    </motion.form>
+                  ) : (
+                    <motion.form
+                      key={mode}
+                      initial={{ opacity: 0, x: 8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -8 }}
+                      transition={{ duration: 0.18 }}
+                      onSubmit={handleEmailSubmit}
+                      className="space-y-4"
+                      noValidate
                     >
-                      <GoogleLogo />
-                      <span>Continue with Google</span>
-                    </button>
-                  </>
-                )}
+                      {mode === 'signup' && (
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="login-display-name"
+                            className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                          >
+                            Display Name
+                          </label>
+                          <div className="relative">
+                            <UserIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="login-display-name"
+                              name="displayName"
+                              type="text"
+                              autoComplete="name"
+                              maxLength={60}
+                              value={displayName}
+                              onChange={(e) => setDisplayName(e.target.value)}
+                              placeholder="Your name"
+                              disabled={isSubmitting}
+                              className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
+                            />
+                          </div>
+                        </div>
+                      )}
 
-                <p className="text-xs text-center text-gray-500 dark:text-gray-400 leading-relaxed">
-                  Your account data is private and secured through Firebase Authentication.
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="login-email"
+                          className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                        >
+                          Email Address
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="login-email"
+                            name="email"
+                            type="email"
+                            autoComplete="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="you@example.com"
+                            disabled={isSubmitting}
+                            className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
+                          />
+                        </div>
+                      </div>
+
+                      {mode !== 'reset' && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="login-password"
+                              className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            >
+                              Password
+                            </label>
+                            {mode === 'signin' && (
+                              <button
+                                type="button"
+                                onClick={() => switchMode('reset')}
+                                className="text-xs font-medium text-purple-600 dark:text-purple-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded min-h-[32px] px-1"
+                              >
+                                Forgot password?
+                              </button>
+                            )}
+                          </div>
+                          <div className="relative">
+                            <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="login-password"
+                              name="password"
+                              type={showPassword ? 'text' : 'password'}
+                              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                              required
+                              minLength={mode === 'signup' ? 6 : undefined}
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder={mode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
+                              disabled={isSubmitting}
+                              className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((prev) => !prev)}
+                              aria-label={showPassword ? 'Hide password' : 'Show password'}
+                              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+
+                          {mode === 'signup' && password.length > 0 && (
+                            <div className="pt-1 space-y-1">
+                              <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
+                                {[1, 2, 3, 4].map((level) => (
+                                  <div
+                                    key={level}
+                                    className={`h-1.5 rounded-full transition-colors ${
+                                      level <= strength.score
+                                        ? strength.barClass
+                                        : 'bg-gray-200 dark:bg-zinc-800'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                              <p className={`text-xs font-medium ${strength.textClass}`}>
+                                Password strength: {strength.label}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || cooldownSeconds > 0}
+                        className="w-full min-h-[46px] bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white px-6 py-3 rounded-xl font-semibold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950"
+                      >
+                        {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <span>
+                          {cooldownSeconds > 0
+                            ? `Retry in ${cooldownSeconds}s`
+                            : mode === 'signin'
+                              ? 'Sign In'
+                              : mode === 'signup'
+                                ? 'Create Account'
+                                : 'Send Reset Link'}
+                        </span>
+                      </button>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
+
+                <p className="text-xs text-center text-gray-500 dark:text-gray-400 leading-relaxed pt-2 border-t border-gray-100 dark:border-zinc-900">
+                  Secured with email authentication and encrypted session persistence.
                 </p>
               </>
             )}

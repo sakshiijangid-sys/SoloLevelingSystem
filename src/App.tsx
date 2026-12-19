@@ -6,6 +6,7 @@ import Navbar from './components/Navbar';
 import AIChatbot from './components/AIChatbot';
 import AlarmMonitor from './components/AlarmMonitor';
 import DailyBonusModal from './components/DailyBonusModal';
+import SeoHead from './components/SeoHead';
 import Home from './pages/Home';
 
 
@@ -60,6 +61,7 @@ function AppContent() {
 
   return (
     <Router>
+      <SeoHead />
       <div className="min-h-screen transition-colors duration-300 bg-white dark:bg-black text-gray-900 dark:text-white selection:bg-purple-500/30 selection:text-purple-200">
         <Navbar />
         <ErrorBoundary feature="Chat"><AIChatbot /></ErrorBoundary>

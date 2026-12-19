@@ -1,5 +1,3 @@
-import { auth } from '../firebase';
-
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -13,36 +11,33 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-  }
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+export function handleFirestoreError(error: unknown, operationType: OperationType, _path: string | null) {
   const errMsg = error instanceof Error ? error.message : String(error);
-  const errCode = (error as any)?.code || '';
+  const errCode = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
 
   const errInfo: FirestoreErrorInfo = {
-    error: errMsg,
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-    },
+    error: errCode === 'permission-denied' ? 'Access denied.' : 'Request could not be completed.',
     operationType,
-    path
+    path: null,
   };
 
-  // If the error is network latency, offline, or unavailable, warn gracefully so offline persistence works
-  if (errCode === 'unavailable' || errMsg.includes('unavailable') || errMsg.includes('Could not reach Cloud Firestore backend') || errMsg.includes('the client is offline')) {
-    console.warn('Firestore offline/latency warning: ', JSON.stringify(errInfo));
+  if (
+    errCode === 'unavailable' ||
+    errMsg.includes('unavailable') ||
+    errMsg.includes('Could not reach Cloud Firestore backend') ||
+    errMsg.includes('the client is offline')
+  ) {
+    console.warn('Database temporarily unavailable.');
     return;
   }
 
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  if (errCode === 'permission-denied') {
+    console.warn('Access denied.');
+    return;
+  }
+
+  console.error('Database error:', errCode || errInfo.error);
+  throw new Error(errInfo.error);
 }

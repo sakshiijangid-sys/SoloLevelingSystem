@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Trophy, Zap, LogOut, Mail, Calendar, TrendingUp, ChevronDown, ChevronUp, Layers, CheckCircle2, Clock, Flame, Sparkles } from 'lucide-react';
+import { X, Trophy, Zap, LogOut, Mail, Calendar, TrendingUp, ChevronDown, ChevronUp, Layers, CheckCircle2, Clock, Flame, Sparkles, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDailyBonus } from '../contexts/DailyBonusContext';
@@ -420,12 +421,12 @@ export default function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
 
                 {/* Details List */}
                 <div className="w-full mt-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3 p-4 bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-white/5 rounded-2xl transition-colors">
-                    <div className="flex items-center gap-4 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-4 bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-white/5 rounded-2xl transition-colors">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <Mail className="w-5 h-5 text-gray-500 shrink-0" />
-                      <div className="text-left min-w-0">
+                      <div className="text-left min-w-0 flex-1">
                         <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Email Address</p>
-                        <p className="text-sm text-gray-600 dark:text-gray-300 truncate max-w-[200px]">{user.email}</p>
+                        <p className="text-sm text-gray-600 dark:text-gray-300 truncate">{user.email}</p>
                         {!user.emailVerified && (
                           <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
                             {verifyNotice || 'Email unverified — verify to unlock AI Oracle'}
@@ -444,14 +445,14 @@ export default function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
                             setVerifyNotice('Wait a moment before resending.');
                           }
                         }}
-                        className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                        className="min-h-[36px] px-3 text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 rounded-lg whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer transition-colors"
                       >
                         Resend
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-4 p-4 bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-white/5 rounded-2xl transition-colors">
-                    <Calendar className="w-5 h-5 text-gray-500" />
+                  <div className="flex items-center gap-3.5 p-4 bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-white/5 rounded-2xl transition-colors">
+                    <Calendar className="w-5 h-5 text-gray-500 shrink-0" />
                     <div className="text-left">
                       <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">System Access</p>
                       <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -462,10 +463,18 @@ export default function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
                 </div>
 
                 {/* Actions */}
-                <div className="w-full mt-8 pt-6 border-t border-white/5">
+                <div className="w-full mt-6 pt-5 border-t border-gray-200 dark:border-white/10 space-y-2.5">
+                  <Link
+                    to="/account"
+                    onClick={onClose}
+                    className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-3 bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 border border-gray-200 dark:border-zinc-700 rounded-2xl text-gray-900 dark:text-white font-semibold text-xs uppercase tracking-wider transition-colors"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    Account Security
+                  </Link>
                   <button
                     onClick={handleLogout}
-                    className="w-full flex items-center justify-center gap-2 p-4 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-2xl text-red-500 font-black uppercase tracking-widest text-xs transition-all group"
+                    className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-3 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-2xl text-red-600 dark:text-red-400 font-black uppercase tracking-widest text-xs transition-all group cursor-pointer"
                   >
                     <LogOut className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
                     Terminate Session

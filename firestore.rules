@@ -1,14 +1,14 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 0. Global Safety Net
+    // 0. Global Deny-by-Default Safety Net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Phase 3: Primitive Definition
+    // 1. Auth & Validation Primitives
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
     }
 
     function isOwner(userId) {
@@ -16,7 +16,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -27,106 +27,152 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Validation Helpers
+    function ownsProject(projectId) {
+      return isSignedIn() &&
+        isValidId(projectId) &&
+        exists(/databases/$(database)/documents/projects/$(projectId)) &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+    }
+
+    // 2. Strict Schema Validators
     function isValidProject(data) {
-      return data.keys().hasOnly(['userId', 'name', 'description', 'goal', 'startDate', 'targetDate', 'progress', 'xp', 'level', 'status', 'createdAt', 'completedAt', 'lastProcessed']) &&
-             data.get('description', '') is string && data.get('description', '').size() <= 2000 &&
-             data.get('goal', '') is string && data.get('goal', '').size() <= 500 &&
-             (data.get('completedAt', null) == null || data.completedAt is timestamp) &&
-             (data.get('lastProcessed', null) == null || data.lastProcessed is timestamp) &&
-             data.userId == request.auth.uid &&
-             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
-             data.startDate is string && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-             data.targetDate is string && data.targetDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-             data.progress is number && data.progress >= 0 && data.progress <= 100 &&
-             data.xp is number && data.xp >= 0 &&
-             data.level is number && data.level >= 1 &&
-             data.status in ['active', 'completed'];
+      return data.keys().hasOnly([
+        'userId', 'name', 'description', 'goal', 'startDate', 'targetDate',
+        'progress', 'xp', 'level', 'status', 'createdAt', 'completedAt', 'lastProcessed'
+      ]) &&
+      data.get('description', '') is string && data.get('description', '').size() <= 2000 &&
+      data.get('goal', '') is string && data.get('goal', '').size() <= 500 &&
+      (data.get('completedAt', null) == null || data.completedAt is timestamp) &&
+      (data.get('lastProcessed', null) == null || data.lastProcessed is timestamp) &&
+      data.userId == request.auth.uid &&
+      data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+      data.startDate is string && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      data.targetDate is string && data.targetDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+      data.xp is number && data.xp >= 0 &&
+      data.level is number && data.level >= 1 &&
+      data.status in ['active', 'completed'];
     }
 
     function isValidDailyCheck(data) {
       return data.keys().hasOnly(['projectId', 'userId', 'date', 'completed']) &&
-             data.projectId is string &&
-             data.userId == request.auth.uid &&
-             data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-             data.completed is bool;
+        isValidId(data.projectId) &&
+        data.userId == request.auth.uid &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.completed is bool;
     }
 
     function isValidDailyTask(data) {
-      return data.keys().hasOnly(['projectId', 'userId', 'text', 'completed', 'date', 'createdAt', 'reminderTime', 'projectName']) &&
-             data.get('projectName', '') is string && data.get('projectName', '').size() <= 100 &&
-             data.projectId is string &&
-             data.userId == request.auth.uid &&
-             data.text is string && data.text.size() > 0 && data.text.size() <= 500 &&
-             data.completed is bool &&
-             data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-             (data.get('reminderTime', null) == null || (data.reminderTime is string && data.reminderTime.matches('^\\d{2}:\\d{2}$')));
+      return data.keys().hasOnly([
+        'projectId', 'userId', 'text', 'completed', 'date', 'createdAt', 'reminderTime', 'projectName'
+      ]) &&
+      data.get('projectName', '') is string && data.get('projectName', '').size() <= 100 &&
+      isValidId(data.projectId) &&
+      data.userId == request.auth.uid &&
+      data.text is string && data.text.size() > 0 && data.text.size() <= 500 &&
+      data.completed is bool &&
+      data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      (data.get('reminderTime', null) == null || (data.reminderTime is string && data.reminderTime.matches('^\\d{2}:\\d{2}$')));
     }
 
     function isValidChatMessage(data) {
       return data.keys().hasOnly(['userId', 'role', 'text', 'createdAt']) &&
-             data.createdAt == request.time && data.userId == request.auth.uid &&
-             data.role in ['user', 'model'] &&
-             data.text is string && data.text.size() > 0 && data.text.size() <= 32000;
+        data.createdAt == request.time &&
+        data.userId == request.auth.uid &&
+        data.role in ['user', 'model'] &&
+        data.text is string && data.text.size() > 0 && data.text.size() <= 32000;
     }
 
     function isValidMonthlyReport(data) {
       return data.keys().hasOnly(['projectId', 'month', 'levels', 'summary']) &&
-             data.levels is list && data.levels.size() <= 100 &&
-             data.summary is string && data.summary.size() <= 2000 &&
-             data.projectId is string &&
-             data.month is string && data.month.matches('^\\d{4}-\\d{2}$');
+        data.levels is list && data.levels.size() <= 100 &&
+        data.summary is string && data.summary.size() <= 2000 &&
+        isValidId(data.projectId) &&
+        data.month is string && data.month.matches('^\\d{4}-\\d{2}$');
     }
 
-    // Projects
+    function isValidNotificationSettings(data, userId) {
+      return data.keys().hasAll(['userId', 'emailEnabled', 'webPushEnabled', 'timezone', 'leadMinutes', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'emailEnabled', 'webPushEnabled', 'timezone', 'leadMinutes', 'updatedAt']) &&
+        data.userId == userId &&
+        data.emailEnabled is bool &&
+        data.webPushEnabled is bool &&
+        data.timezone is string && data.timezone.size() > 0 && data.timezone.size() <= 80 &&
+        data.leadMinutes is int && data.leadMinutes >= 0 && data.leadMinutes <= 120 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPushSubscription(data, userId) {
+      return data.keys().hasAll(['userId', 'endpoint', 'keys', 'userAgent', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'endpoint', 'keys', 'userAgent', 'createdAt']) &&
+        data.userId == userId &&
+        data.endpoint is string && data.endpoint.size() > 10 && data.endpoint.size() <= 1500 &&
+        data.endpoint.matches('^https://.*') &&
+        data.keys is map &&
+        data.keys.keys().hasAll(['p256dh', 'auth']) &&
+        data.keys.keys().hasOnly(['p256dh', 'auth']) &&
+        data.keys.p256dh is string && data.keys.p256dh.size() >= 10 && data.keys.p256dh.size() <= 256 &&
+        data.keys.auth is string && data.keys.auth.size() >= 10 && data.keys.auth.size() <= 256 &&
+        data.userAgent is string && data.userAgent.size() <= 256 &&
+        data.createdAt == request.time;
+    }
+
+    // 3. Projects (Strict Owner Isolation)
     match /projects/{projectId} {
-      allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && isValidId(projectId) && isValidProject(incoming()) && incoming().createdAt == request.time;
-      allow update: if isSignedIn() && existing().userId == request.auth.uid && isValidProject(incoming()) && (
-        // Identity Integrity
+      allow update: if isSignedIn() && existing().userId == request.auth.uid && isValidProject(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        // Action based updates
-        (incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'xp', 'level', 'status', 'completedAt', 'lastProcessed']))
-      );
+        incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'xp', 'level', 'status', 'completedAt', 'lastProcessed']);
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
 
-      // Daily Tasks
+      // Daily Tasks Subcollection
       match /dailyTasks/{taskId} {
-        allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
-        allow create: if isSignedIn() && isValidId(taskId) && isValidDailyTask(incoming()) && incoming().createdAt == request.time && incoming().projectId == projectId && getAfter(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
-        allow update: if isSignedIn() && existing().userId == request.auth.uid && isValidDailyTask(incoming()) && (
+        allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn() && isValidId(taskId) && isValidDailyTask(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().projectId == projectId &&
+          getAfter(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+        allow update: if isSignedIn() && existing().userId == request.auth.uid && isValidDailyTask(incoming()) &&
           incoming().userId == existing().userId &&
-          // Action: Toggle or Edit text
-          (incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'text', 'reminderTime', 'projectName']))
-        );
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().date == existing().date &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'text', 'reminderTime', 'projectName']);
         allow delete: if isSignedIn() && existing().userId == request.auth.uid;
       }
     }
 
-    // Daily Checks
+    // 4. Daily Checks (Strict Owner Isolation)
     match /dailyChecks/{checkId} {
-      allow read: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(checkId) && isValidDailyCheck(incoming()) && get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(checkId) && isValidDailyCheck(incoming()) && ownsProject(incoming().projectId);
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
-    // Monthly Reports
+    // 5. Monthly Reports (Strict Project Owner Isolation)
     match /monthlyReports/{reportId} {
-      allow read: if isSignedIn() && (resource == null || get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.userId == request.auth.uid);
-      // Logic for creating/updating monthly reports - usually system generated or by project owner
+      allow get: if isSignedIn() && ownsProject(resource.data.projectId);
+      allow list: if false;
       allow create: if isSignedIn() && isValidMonthlyReport(incoming()) &&
         reportId == incoming().projectId + '_' + incoming().month &&
-        get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.userId == request.auth.uid;
+        ownsProject(incoming().projectId);
       allow update: if isSignedIn() && isValidMonthlyReport(incoming()) &&
+        incoming().projectId == existing().projectId &&
+        incoming().month == existing().month &&
         incoming().diff(existing()).affectedKeys().hasOnly(['levels', 'summary']) &&
-        get(/databases/$(database)/documents/projects/$(existing().projectId)).data.userId == request.auth.uid;
-      allow delete: if isSignedIn() && get(/databases/$(database)/documents/projects/$(resource.data.projectId)).data.userId == request.auth.uid;
+        ownsProject(existing().projectId);
+      allow delete: if isSignedIn() && ownsProject(resource.data.projectId);
     }
 
-    // Users (PII Isolation)
+    // 6. Users & Chat History (Strict PII Isolation)
     match /users/{userId} {
-      allow read, delete: if isOwner(userId);
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
       allow create, update: if isOwner(userId) && incoming().uid == userId &&
         incoming().diff(resource == null ? {} : existing()).affectedKeys()
           .hasOnly(['uid', 'lastDailyLoginDate', 'dailyLoginStreak', 'totalDailyBonusXP', 'lastClaimedAt']) &&
@@ -134,17 +180,34 @@ service cloud.firestore {
         incoming().dailyLoginStreak is int && incoming().dailyLoginStreak >= 1 &&
         incoming().totalDailyBonusXP is int && incoming().totalDailyBonusXP >= 0 &&
         incoming().lastClaimedAt is string && incoming().lastClaimedAt.size() <= 30;
-      
-      // Chat History
+
       match /chatHistory/{messageId} {
-        allow read, delete: if isOwner(userId);
+        allow get, list, delete: if isOwner(userId);
         allow create: if isOwner(userId) && isValidChatMessage(incoming());
+      }
+
+      match /notificationSettings/{settingId} {
+        allow get: if isOwner(userId) && settingId == 'preferences';
+        allow list: if false;
+        allow create, update: if isOwner(userId) && settingId == 'preferences' && isValidNotificationSettings(incoming(), userId);
+        allow delete: if isOwner(userId) && settingId == 'preferences';
+      }
+
+      match /pushSubscriptions/{subscriptionId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(subscriptionId) && isValidPushSubscription(incoming(), userId);
+      }
+
+      match /notificationLogs/{logId} {
+        allow get, list: if isOwner(userId);
+        allow create, update, delete: if false;
       }
     }
 
-    // Collection Group Rule for Daily Tasks (Needed for AlarmMonitor)
+    // 7. Collection Group Read for User's Own Daily Tasks (AlarmMonitor & TodayTasks)
     match /{path=**}/dailyTasks/{taskId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
   }
 }

@@ -6,7 +6,6 @@ import {
   indexedDBLocalPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
-  browserPopupRedirectResolver,
 } from 'firebase/auth';
 import {
   initializeFirestore,
@@ -47,7 +46,7 @@ try {
 export const db = firestoreInstance;
 
 // Initialize Auth synchronously with IndexedDB -> localStorage -> sessionStorage persistence
-// so redirect results and cross-reload sessions never race with late setPersistence() calls.
+// so sessions persist reliably across reloads and devices without late setPersistence() races.
 let authInstance: Auth;
 try {
   authInstance = initializeAuth(app, {
@@ -56,7 +55,6 @@ try {
       browserLocalPersistence,
       browserSessionPersistence,
     ],
-    popupRedirectResolver: browserPopupRedirectResolver,
   });
 } catch {
   authInstance = getAuth(app);

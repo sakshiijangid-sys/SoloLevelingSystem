@@ -376,6 +376,10 @@ export default function AIChatbot() {
       const errString = error?.message || String(error || '');
       if (errString.includes("Verify your email")) {
         errorMsg = "✉️ **Email Verification Needed**\n\nPlease click the verification link sent to your email inbox (or resend it from your Profile menu), then refresh and ask again.";
+      } else if (errString.includes("session could not be verified") || errString.includes("Sign in to continue")) {
+        errorMsg = "🔑 **Session Expired**\n\nPlease sign out and sign back in with your email, then try asking again.";
+      } else if (errString.includes("Origin not allowed")) {
+        errorMsg = "⚠️ **Access Notice**\n\nThis domain is not allowed to call the assistant yet. Please reload the page and try again.";
       } else if (
         errString.includes("GEMINI_API_KEY_MISSING") || 
         errString.includes("API key not valid") || 
@@ -391,7 +395,7 @@ export default function AIChatbot() {
       } else if (errString.includes("400") || errString.includes("INVALID_ARGUMENT")) {
         errorMsg = "⚠️ **Communication Signal Mismatch**\n\nThe message history was reset. Please try sending your request again.";
       } else {
-        errorMsg = `⚠️ **Oracle Connection Notice**\n\nCould not reach the assistant. Please try your question again.`;
+        errorMsg = `⚠️ **Oracle Connection Notice**\n\n${errString && errString.length < 180 ? errString : 'Could not reach the assistant. Please try your question again.'}`;
       }
       
       setMessages(prev => [...prev, { role: 'model', text: errorMsg }]);
@@ -416,14 +420,14 @@ export default function AIChatbot() {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-[1000] font-sans chatbot-container">
+    <div className="fixed bottom-4 right-3 sm:bottom-6 sm:right-6 z-[1000] font-sans chatbot-container">
       <AnimatePresence>
         {isOpen && (
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="mb-4 w-[350px] md:w-[450px] h-[600px] max-h-[80vh] bg-white dark:bg-zinc-950 border border-gray-200 dark:border-purple-500/30 rounded-3xl overflow-hidden shadow-2xl dark:shadow-[0_0_50px_rgba(168,85,247,0.15)] flex flex-col transition-colors duration-300 backdrop-blur-md"
+            className="mb-3 sm:mb-4 w-[calc(100vw-1.5rem)] sm:w-[390px] md:w-[440px] h-[min(600px,calc(100dvh-7rem))] bg-white dark:bg-zinc-950 border border-gray-200 dark:border-purple-500/30 rounded-3xl overflow-hidden shadow-2xl dark:shadow-[0_0_50px_rgba(168,85,247,0.15)] flex flex-col transition-colors duration-300 backdrop-blur-md"
           >
             {/* Chat Header */}
             <div className="p-3.5 sm:p-4 bg-white dark:bg-zinc-900/90 border-b border-gray-100 dark:border-white/10 flex items-center justify-between transition-colors">
@@ -735,11 +739,11 @@ export default function AIChatbot() {
             initial={{ opacity: 0, y: 10, scale: 0.8 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
-            className="absolute bottom-20 right-0 mb-2 whitespace-nowrap"
+            className="absolute bottom-20 right-0 mb-2 max-w-[calc(100vw-2rem)] sm:max-w-none whitespace-normal sm:whitespace-nowrap"
           >
             <div className="relative bg-white dark:bg-zinc-900 text-gray-900 dark:text-white px-4 py-2.5 rounded-2xl shadow-xl border border-gray-200 dark:border-purple-500/40 font-semibold text-xs sm:text-sm transition-colors">
               <div className="flex items-center gap-2">
-                <RobotIcon className="w-5 h-5 animate-bounce" />
+                <RobotIcon className="w-5 h-5 animate-bounce shrink-0" />
                 <span>{isQuestPage ? "Need help organizing tasks? 🚀" : "Ready to level up? Let's max your skills! 🚀"}</span>
               </div>
               {/* Tooltip Arrow */}

@@ -4,7 +4,7 @@ import express from 'express';
 import { configureProxy, apiSecurity } from '../backend/security';
 import { chatRequest, questArguments } from '../src/lib/chatSchemas';
 
-const MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const MODELS = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
 const createQuestWithTasksDeclaration: FunctionDeclaration = {
   name: "createQuestWithTasks",

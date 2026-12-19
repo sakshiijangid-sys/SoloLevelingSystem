@@ -4,6 +4,31 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# Environment files (keep template tracked)
 .env*
 !.env.example
+!.env.template
+
+# Firebase & service account credentials
 firebase-applet-config.json
+*firebase-adminsdk*.json
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+*credentials*.json
+*secret*.json
+secrets.*
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local CLI caches
+.firebase/
+.vercel/
+

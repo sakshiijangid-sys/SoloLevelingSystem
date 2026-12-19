@@ -1,9 +1,22 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
+import fs from 'fs';
+import path from 'path';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import firebaseConfig from '../firebase-applet-config.json';
+
+export function readLocalFirebaseConfig(): { projectId?: string; firestoreDatabaseId?: string } {
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    }
+  } catch {
+    // Ignore missing or unreadable local config on external hosts like Vercel
+  }
+  return {};
+}
 
 export const referrerPolicy = 'strict-origin-when-cross-origin';
 export const contentSecurityPolicy = [
@@ -21,7 +34,7 @@ export const contentSecurityPolicy = [
 
 export function firebaseAdmin() {
   const rawCredential = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId;
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || readLocalFirebaseConfig().projectId;
   const app = getApps()[0] ?? initializeApp(
     rawCredential
       ? { projectId, credential: cert(JSON.parse(rawCredential)) }

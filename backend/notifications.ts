@@ -2,7 +2,7 @@ import * as webpush from 'web-push';
 import { applicationDefault, cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { readLocalFirebaseConfig } from './security';
 
 export interface PushSubscriptionRecord {
   endpoint: string;
@@ -31,7 +31,7 @@ export interface EmailPayload {
 function getAdminApp() {
   if (getApps().length > 0) return getApp();
   const rawCredential = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId;
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || readLocalFirebaseConfig().projectId;
   return initializeApp({
     projectId,
     credential: rawCredential ? cert(JSON.parse(rawCredential)) : applicationDefault(),
@@ -40,7 +40,7 @@ function getAdminApp() {
 
 export function firebaseAdminServices() {
   const app = getAdminApp();
-  const databaseId = process.env.VITE_FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId;
+  const databaseId = process.env.VITE_FIREBASE_DATABASE_ID || readLocalFirebaseConfig().firestoreDatabaseId;
   const db = databaseId && databaseId !== '(default)' ? getFirestore(app, databaseId) : getFirestore(app);
   return { auth: getAuth(app), db };
 }

@@ -21,13 +21,13 @@
     font-size: 17px;
   }
 
-  @screen sm {
+  @media (min-width: 640px) {
     html {
       font-size: 18px;
     }
   }
 
-  @screen md {
+  @media (min-width: 768px) {
     html {
       font-size: 19px;
     }

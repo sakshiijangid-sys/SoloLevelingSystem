@@ -3,12 +3,11 @@ import { Link } from 'react-router-dom';
 import {
   multiFactor,
   reload,
-  sendEmailVerification,
   signOut,
   TotpMultiFactorGenerator,
   type TotpSecret,
 } from 'firebase/auth';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth, formatVerificationError } from '../contexts/AuthContext';
 import { auth } from '../firebase';
 import {
   ArrowLeft,
@@ -26,7 +25,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function AccountSecurity() {
-  const { user, sendPasswordReset, refreshUser } = useAuth();
+  const { user, sendPasswordReset, resendVerificationEmail, refreshUser } = useAuth();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [secret, setSecret] = useState<TotpSecret>();
@@ -47,9 +46,7 @@ export default function AccountSecurity() {
       const text =
         code === 'auth/requires-recent-login'
           ? 'Sign out and sign back in before changing your account security settings.'
-          : error instanceof Error
-            ? error.message
-            : 'Could not complete the request.';
+          : formatVerificationError(error);
       setNotice({ type: 'error', text });
     } finally {
       setBusy(false);
@@ -171,7 +168,19 @@ export default function AccountSecurity() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => run(() => sendEmailVerification(user), 'Verification email sent. Check your inbox.')}
+                  onClick={() =>
+                    run(
+                      async () => {
+                        try {
+                          await resendVerificationEmail();
+                        } catch (err) {
+                          if (err instanceof Error && err.message === 'ALREADY_VERIFIED') return;
+                          throw err;
+                        }
+                      },
+                      'Verification email requested. Check your Inbox, Spam, and Promotions folders.'
+                    )
+                  }
                   className="min-h-[44px] px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {busy && <Loader2 className="w-4 h-4 animate-spin" />}

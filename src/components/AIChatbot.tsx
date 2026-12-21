@@ -6,7 +6,7 @@ import { useLocation } from 'react-router-dom';
 import { X, Send, Sparkles, User, Loader2, Globe, History, ChevronLeft, Calendar, Zap, Sword, AlertCircle, Trash2, RotateCcw } from 'lucide-react';
 import RobotIcon from './RobotIcon';
 import { chatWithAI } from '../services/geminiService';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth, formatVerificationError } from '../contexts/AuthContext';
 import Markdown from 'react-markdown';
 import { cn } from '../lib/utils';
 import { collection, query, orderBy, getDocs, addDoc, deleteDoc, doc, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
@@ -545,9 +545,16 @@ export default function AIChatbot() {
                                             setVerifyFeedback(null);
                                             try {
                                               await resendVerificationEmail();
-                                              setVerifyFeedback('Verification email sent. Check your inbox and spam folder.');
-                                            } catch {
-                                              setVerifyFeedback('Please wait a moment before requesting another verification email.');
+                                              setVerifyFeedback('Verification email sent. Check your Inbox, Spam, and Promotions folders.');
+                                            } catch (err) {
+                                              if (err instanceof Error && err.message === 'ALREADY_VERIFIED') {
+                                                setVerifyFeedback('Your email is already verified! Retrying your question...');
+                                                if (lastUserPrompt) {
+                                                  await handleSend(lastUserPrompt);
+                                                }
+                                              } else {
+                                                setVerifyFeedback(formatVerificationError(err));
+                                              }
                                             } finally {
                                               setVerifyBusy(false);
                                             }

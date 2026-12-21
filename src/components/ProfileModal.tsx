@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Trophy, Zap, LogOut, Mail, Calendar, TrendingUp, ChevronDown, ChevronUp, Layers, CheckCircle2, Clock, Flame, Sparkles, ShieldCheck } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth, formatVerificationError } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDailyBonus } from '../contexts/DailyBonusContext';
 import { format, subMonths, isSameMonth } from 'date-fns';
@@ -441,9 +441,13 @@ export default function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
                           onClick={async () => {
                             try {
                               await resendVerificationEmail();
-                              setVerifyNotice('Verification link sent. Check your inbox.');
-                            } catch {
-                              setVerifyNotice('Wait a moment before resending.');
+                              setVerifyNotice('Verification link sent. Check your Inbox and Spam folder.');
+                            } catch (err) {
+                              setVerifyNotice(
+                                err instanceof Error && err.message === 'ALREADY_VERIFIED'
+                                  ? null
+                                  : formatVerificationError(err)
+                              );
                             }
                           }}
                           className="min-h-[36px] px-3 text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 rounded-lg whitespace-nowrap cursor-pointer transition-colors"

@@ -58,6 +58,39 @@ export function peekAuthReturnPath(): string | null {
   return path && path !== '/login' ? path : null;
 }
 
+export function formatVerificationError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/too-many-requests':
+      return 'Too many verification emails requested. Wait a few minutes before retrying, and check your Inbox, Spam, and Promotions folders for an earlier link.';
+    case 'auth/quota-exceeded':
+      return 'Daily Firebase verification email limit reached. Try again later or configure a custom SMTP server in Firebase Console → Authentication → Templates.';
+    case 'auth/operation-not-allowed':
+      return 'Email verification is disabled in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/unauthorized-continue-uri':
+    case 'auth/invalid-continue-uri':
+    case 'auth/missing-continue-uri':
+      return 'Redirect domain is not authorized in Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/network-request-failed':
+      return 'Network error while sending verification email. Check your connection and try again.';
+    case 'auth/user-token-expired':
+    case 'auth/requires-recent-login':
+    case 'auth/invalid-user-token':
+      return 'Your session expired. Sign out, sign back in, and request the verification email again.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
+    default:
+      return code
+        ? `Verification email could not be sent (${code}).`
+        : error instanceof Error && error.message
+          ? error.message
+          : 'Verification email could not be sent. Please try again.';
+  }
+}
+
 export function consumeAuthReturnPath(): string | null {
   const path = peekAuthReturnPath();
   writeStorage(AUTH_RETURN_PATH_KEY, null);
@@ -87,6 +120,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
+  const [, setUserTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -154,7 +188,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         await sendEmailVerification(credential.user);
       } catch (verifyErr) {
-        console.warn('Could not send verification email:', verifyErr);
+        const code =
+          typeof verifyErr === 'object' && verifyErr !== null && 'code' in verifyErr
+            ? String((verifyErr as { code?: unknown }).code)
+            : 'unknown';
+        console.warn('Could not send verification email:', code);
       }
       setUser(credential.user);
     } finally {
@@ -171,6 +209,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!auth.currentUser) {
       throw new Error('Sign in first to verify your email address.');
     }
+    await reload(auth.currentUser);
+    if (auth.currentUser.emailVerified) {
+      await auth.currentUser.getIdToken(true);
+      setUser(auth.currentUser);
+      setUserTick(t => t + 1);
+      throw new Error('ALREADY_VERIFIED');
+    }
     await sendEmailVerification(auth.currentUser);
   };
 
@@ -179,6 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await reload(auth.currentUser);
     await auth.currentUser.getIdToken(true);
     setUser(auth.currentUser);
+    setUserTick(t => t + 1);
     return auth.currentUser.emailVerified;
   };
 

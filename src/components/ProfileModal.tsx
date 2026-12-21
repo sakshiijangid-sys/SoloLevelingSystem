@@ -27,7 +27,7 @@ interface ProfileModalProps {
 }
 
 export default function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
-  const { user, logout, resendVerificationEmail } = useAuth();
+  const { user, logout, resendVerificationEmail, refreshUser } = useAuth();
   const { theme } = useTheme();
   const { bonusStatus, openBonusModal } = useDailyBonus();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -435,20 +435,36 @@ export default function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
                       </div>
                     </div>
                     {!user.emailVerified && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await resendVerificationEmail();
-                            setVerifyNotice('Verification link sent. Check your inbox.');
-                          } catch {
-                            setVerifyNotice('Wait a moment before resending.');
-                          }
-                        }}
-                        className="min-h-[36px] px-3 text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 rounded-lg whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer transition-colors"
-                      >
-                        Resend
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-center">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await resendVerificationEmail();
+                              setVerifyNotice('Verification link sent. Check your inbox.');
+                            } catch {
+                              setVerifyNotice('Wait a moment before resending.');
+                            }
+                          }}
+                          className="min-h-[36px] px-3 text-xs font-semibold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 rounded-lg whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          Resend
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const verified = await refreshUser();
+                              setVerifyNotice(verified ? null : 'Not verified yet — click the link in your inbox first.');
+                            } catch {
+                              setVerifyNotice('Could not check verification status.');
+                            }
+                          }}
+                          className="min-h-[36px] px-3 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-200/70 dark:hover:bg-white/10 rounded-lg whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          Check Status
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-3.5 p-4 bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-white/5 rounded-2xl transition-colors">

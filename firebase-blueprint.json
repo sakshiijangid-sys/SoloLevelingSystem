@@ -83,63 +83,12 @@
         "lastClaimedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid"]
-    },
-    "NotificationSettings": {
-      "title": "Notification Settings",
-      "description": "Per-user reminder preferences for email and background Web Push notifications.",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
-        "emailEnabled": { "type": "boolean" },
-        "webPushEnabled": { "type": "boolean" },
-        "timezone": { "type": "string", "maxLength": 80 },
-        "leadMinutes": { "type": "number" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "emailEnabled", "webPushEnabled", "timezone", "leadMinutes", "updatedAt"]
-    },
-    "PushSubscription": {
-      "title": "Push Subscription",
-      "description": "Per-device Web Push subscription endpoint and encryption keys.",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
-        "endpoint": { "type": "string", "maxLength": 1500 },
-        "keys": { "type": "object" },
-        "userAgent": { "type": "string", "maxLength": 256 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "endpoint", "keys", "userAgent", "createdAt"]
-    },
-    "NotificationLog": {
-      "title": "Notification Log",
-      "description": "Server-written deduplication log for delivered reminder notifications.",
-      "type": "object",
-      "properties": {
-        "channel": { "type": "string", "enum": ["webpush", "email"] },
-        "taskId": { "type": "string" },
-        "date": { "type": "string", "format": "date" },
-        "sentAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["channel", "taskId", "date", "sentAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "User profile and daily login statistics."
-    },
-    "/users/{userId}/notificationSettings/{settingId}": {
-      "schema": "NotificationSettings",
-      "description": "User reminder preferences for email and Web Push."
-    },
-    "/users/{userId}/pushSubscriptions/{subscriptionId}": {
-      "schema": "PushSubscription",
-      "description": "User device Web Push subscriptions."
-    },
-    "/users/{userId}/notificationLogs/{logId}": {
-      "schema": "NotificationLog",
-      "description": "Server-written delivery deduplication logs."
     },
     "/projects/{projectId}": {
       "schema": "Project",

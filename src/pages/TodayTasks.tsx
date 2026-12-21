@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { collectionGroup, onSnapshot, query, where } from 'firebase/firestore';
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Search, Loader2, Calendar, Bell } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Circle, Search, Loader2, Calendar } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import type { DailyTask } from '../types';
@@ -70,19 +70,10 @@ export default function TodayTasks() {
             <h1 className="text-xl sm:text-2xl font-heading text-gray-900 dark:text-white">
               Today's Tasks
             </h1>
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-gray-500 dark:text-gray-400">
-                <Calendar className="w-3.5 h-3.5" />
-                {format(new Date(), 'MMMM d, yyyy')}
-              </p>
-              <Link
-                to="/account"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline min-h-[32px]"
-              >
-                <Bell className="w-3.5 h-3.5" />
-                Reminder Alerts
-              </Link>
-            </div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-mono text-gray-500 dark:text-gray-400">
+              <Calendar className="w-3.5 h-3.5" />
+              {format(new Date(), 'MMMM d, yyyy')}
+            </p>
           </div>
 
           {tasks && tasks.length > 0 && (

@@ -17,6 +17,8 @@ const isErrorText = (text: string) =>
   text.startsWith('⚠️') ||
   text.startsWith('⚡') ||
   text.startsWith('⏳') ||
+  text.startsWith('✉️') ||
+  text.includes('Email Verification Needed') ||
   text.includes('Oracle Connection Notice') ||
   text.includes('Oracle Connection Configuration') ||
   text.includes('Oracle Key Required') ||
@@ -54,7 +56,7 @@ interface FirestoreErrorInfo {
 }
 
 export default function AIChatbot() {
-  const { user, loading } = useAuth();
+  const { user, loading, resendVerificationEmail, refreshUser } = useAuth();
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
   const [isUserTyping, setIsUserTyping] = useState(false);
@@ -67,6 +69,8 @@ export default function AIChatbot() {
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [showAuthNotice, setShowAuthNotice] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const latestModelMsgRef = useRef<HTMLDivElement>(null);
   const typingTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -74,20 +78,13 @@ export default function AIChatbot() {
   const isQuestPage = location.pathname.includes('/project/');
   const userName = user?.displayName || (user?.email ? user.email.split('@')[0] : "Adventurer");
 
-  const handleFirestoreError = (error: unknown, operationType: OperationType, path: string | null) => {
-    const errInfo: FirestoreErrorInfo = {
-      error: error instanceof Error ? error.message : String(error),
-      authInfo: {
-        userId: user?.uid || null,
-        email: user?.email || null,
-        emailVerified: user?.emailVerified || null,
-        isAnonymous: user?.isAnonymous || null,
-      },
-      operationType,
-      path
-    };
-    console.error('Firestore Error: ', JSON.stringify(errInfo));
-    throw new Error(JSON.stringify(errInfo));
+  const handleFirestoreError = (error: unknown, operationType: OperationType, _path: string | null) => {
+    const errCode = typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+    const safeMsg = errCode === 'permission-denied' ? 'Access denied.' : 'Database request could not be completed.';
+    console.error('Firestore Error:', errCode || safeMsg, operationType);
+    throw new Error(safeMsg);
   };
 
   useEffect(() => {
@@ -347,8 +344,7 @@ export default function AIChatbot() {
                   completed: false,
                   date: format(taskDate, 'yyyy-MM-dd'),
                   createdAt: serverTimestamp(),
-                  reminderTime: task.reminderTime || null,
-                  projectName: questName.slice(0, 100),
+                  reminderTime: task.reminderTime || null
                 }));
               }
               await batch.commit();
@@ -371,16 +367,20 @@ export default function AIChatbot() {
         console.error("Failed to save AI response:", e);
       }
     } catch (error: any) {
-      console.error("Chat error details:", error);
       let errorMsg = "Forgive me, the magical connection is weak. I could not reach the Oracle. Please try again later.";
       
       const errString = error?.message || String(error || '');
       if (errString.includes("Verify your email")) {
-        errorMsg = "✉️ **Email Verification Needed**\n\nPlease click the verification link sent to your email inbox (or resend it from your Profile menu), then refresh and ask again.";
-      } else if (errString.includes("session could not be verified") || errString.includes("Sign in to continue")) {
-        errorMsg = "🔑 **Session Expired**\n\nPlease sign out and sign back in with your email, then try asking again.";
+        setVerifyFeedback(null);
+        errorMsg = "✉️ **Email Verification Needed**\n\nPlease click the verification link sent to your email inbox, then tap **I've Verified — Retry** below.";
+      } else {
+        console.error("Chat error details:", error);
+        if (errString.includes("session could not be verified") || errString.includes("Sign in to continue")) {
+        errorMsg = "⚠️ **Session Verification Issue**\n\nYour sign-in session could not be verified. Please sign out, sign back in, and try your question again.";
       } else if (errString.includes("Origin not allowed")) {
-        errorMsg = "⚠️ **Access Notice**\n\nThis domain is not allowed to call the assistant yet. Please reload the page and try again.";
+        errorMsg = "⚠️ **Request Blocked**\n\nThis origin is not allowed to call the Oracle endpoint. Refresh the page and try again.";
+      } else if (errString.includes("Too many requests")) {
+        errorMsg = "⏳ **Rate Limit Reached**\n\nPlease wait a minute before sending another message.";
       } else if (
         errString.includes("GEMINI_API_KEY_MISSING") || 
         errString.includes("API key not valid") || 
@@ -396,7 +396,8 @@ export default function AIChatbot() {
       } else if (errString.includes("400") || errString.includes("INVALID_ARGUMENT")) {
         errorMsg = "⚠️ **Communication Signal Mismatch**\n\nThe message history was reset. Please try sending your request again.";
       } else {
-        errorMsg = `⚠️ **Oracle Connection Notice**\n\n${errString && errString.length < 180 ? errString : 'Could not reach the assistant. Please try your question again.'}`;
+        errorMsg = `⚠️ **Oracle Connection Notice**\n\nCould not reach the assistant. Please try your question again.`;
+      }
       }
       
       setMessages(prev => [...prev, { role: 'model', text: errorMsg }]);
@@ -528,7 +529,64 @@ export default function AIChatbot() {
                                   <div className={cn("markdown-body prose prose-sm max-w-none transition-colors", m.role === 'model' ? "dark:prose-invert" : "prose-invert")}>
                                     <Markdown>{m.text}</Markdown>
                                   </div>
-                                  {m.role === 'model' && isErrorText(m.text) && lastUserPrompt && (
+                                  {m.role === 'model' && m.text.includes('Email Verification Needed') && (
+                                    <div className="mt-2.5 space-y-2">
+                                      {verifyFeedback && (
+                                        <p className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                                          {verifyFeedback}
+                                        </p>
+                                      )}
+                                      <div className="flex flex-wrap gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={verifyBusy || isLoading}
+                                          onClick={async () => {
+                                            setVerifyBusy(true);
+                                            setVerifyFeedback(null);
+                                            try {
+                                              await resendVerificationEmail();
+                                              setVerifyFeedback('Verification email sent. Check your inbox and spam folder.');
+                                            } catch {
+                                              setVerifyFeedback('Please wait a moment before requesting another verification email.');
+                                            } finally {
+                                              setVerifyBusy(false);
+                                            }
+                                          }}
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 font-semibold text-xs border border-amber-500/30 transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                          <span>Send Verification Email</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={verifyBusy || isLoading}
+                                          onClick={async () => {
+                                            setVerifyBusy(true);
+                                            setVerifyFeedback(null);
+                                            try {
+                                              const verified = await refreshUser();
+                                              if (verified) {
+                                                setVerifyFeedback(null);
+                                                if (lastUserPrompt) {
+                                                  await handleSend(lastUserPrompt);
+                                                }
+                                              } else {
+                                                setVerifyFeedback('Your email is not verified yet. Open the link in your inbox first.');
+                                              }
+                                            } catch {
+                                              setVerifyFeedback('Could not refresh verification status. Please try again.');
+                                            } finally {
+                                              setVerifyBusy(false);
+                                            }
+                                          }}
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300 font-semibold text-xs border border-purple-500/30 transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                          <RotateCcw className="w-3.5 h-3.5" />
+                                          <span>I&apos;ve Verified — Retry</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                  {m.role === 'model' && isErrorText(m.text) && !m.text.includes('Email Verification Needed') && lastUserPrompt && (
                                     <button
                                       type="button"
                                       onClick={() => handleSend(lastUserPrompt)}

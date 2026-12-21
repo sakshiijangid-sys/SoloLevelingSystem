@@ -12,37 +12,22 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
-interface FirebaseAppletConfig {
-  apiKey?: string;
-  authDomain?: string;
-  projectId?: string;
-  storageBucket?: string;
-  messagingSenderId?: string;
-  appId?: string;
-  firestoreDatabaseId?: string;
-}
+import firebaseConfig from '../firebase-applet-config.json';
 
-const configModules = import.meta.glob<{ default: FirebaseAppletConfig }>(
-  '../firebase-applet-config.json',
-  { eager: true }
-);
-const localConfig: FirebaseAppletConfig =
-  configModules['../firebase-applet-config.json']?.default ?? {};
-
-// Use environment variables if available, otherwise fallback to local firebase-applet-config.json
+// Use environment variables if available, otherwise fallback to firebase-applet-config.json
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || localConfig.apiKey || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || localConfig.authDomain || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || localConfig.projectId || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || localConfig.storageBucket || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || localConfig.messagingSenderId || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || localConfig.appId || '',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
 };
 
 export const app = initializeApp(config);
 
 // Connect to the provisioned database with forced long-polling to prevent 10s WebChannel timeout in proxy/iframe environments
-const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || localConfig.firestoreDatabaseId;
+const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId;
 
 let firestoreInstance;
 try {

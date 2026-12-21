@@ -34,7 +34,7 @@ export const contentSecurityPolicy = [
 ].join('; ');
 
 export function firebaseAdmin() {
-  const rawCredential = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const rawCredential = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
   const projectId = process.env.VITE_FIREBASE_PROJECT_ID || readLocalFirebaseConfig().projectId;
   const app = getApps()[0] ?? initializeApp(
     rawCredential
@@ -153,7 +153,7 @@ export function apiSecurity(limit: number) {
     const token = req.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) return res.status(401).json({ error: 'Sign in to continue.' });
     try {
-      const checkRevoked = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      const checkRevoked = Boolean((process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim());
       res.locals.user = await firebaseAdmin().verifyIdToken(token, checkRevoked);
     } catch {
       return res.status(401).json({ error: 'Your session could not be verified. Please sign out and sign back in.' });

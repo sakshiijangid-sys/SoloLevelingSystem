@@ -6,10 +6,6 @@ import { GoogleGenAI } from '@google/genai';
 import helmet from 'helmet';
 import chat from './api/chat';
 import revokeSessions from './api/auth/revoke-sessions';
-import notificationConfig from './api/notifications/config';
-import notificationTest from './api/notifications/test';
-import notificationDispatch, { dispatchDueReminders } from './api/notifications/dispatch';
-import { getVapidConfig, hasAdminCredentials, isEmailConfigured } from './backend/notifications';
 import { configureProxy, apiSecurity, contentSecurityPolicy, referrerPolicy } from './backend/security';
 import { chatRequest } from './src/lib/chatSchemas';
 
@@ -23,7 +19,7 @@ app.disable('x-powered-by');
 configureProxy(app);
 const production = process.env.NODE_ENV === 'production';
 app.use(helmet({
-  contentSecurityPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin' },
+  contentSecurityPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
   strictTransportSecurity: production,
   referrerPolicy: { policy: referrerPolicy },
 }));
@@ -35,9 +31,6 @@ if (production) {
 }
 
 app.use('/api/auth/revoke-sessions', revokeSessions);
-app.use('/api/notifications/config', notificationConfig);
-app.use('/api/notifications/test', notificationTest);
-app.use('/api/notifications/dispatch', notificationDispatch);
 app.use('/api/chat/stream', apiSecurity(15));
 
 
@@ -116,25 +109,6 @@ async function setupViteOrStatic() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
-    if (
-      !process.env.VERCEL &&
-      process.env.ENABLE_INTERNAL_CRON !== 'false' &&
-      hasAdminCredentials() &&
-      (isEmailConfigured() || getVapidConfig().configured)
-    ) {
-      let running = false;
-      const runTick = () => {
-        if (running) return;
-        running = true;
-        dispatchDueReminders(new Date())
-          .catch(() => {})
-          .finally(() => {
-            running = false;
-          });
-      };
-      const timer = setInterval(runTick, 60_000);
-      timer.unref?.();
-    }
   });
 }
 

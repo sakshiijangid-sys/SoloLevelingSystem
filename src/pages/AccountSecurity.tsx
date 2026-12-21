@@ -24,7 +24,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import NotificationPreferences from '../components/NotificationPreferences';
 
 export default function AccountSecurity() {
   const { user, sendPasswordReset, refreshUser } = useAuth();
@@ -334,9 +333,6 @@ export default function AccountSecurity() {
             )}
           </fieldset>
         </section>
-
-        {/* Reminders: Web Push & Email Card */}
-        <NotificationPreferences />
 
         {/* Session Control Card */}
         <section className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50/40 dark:bg-red-950/15 p-5 sm:p-6 space-y-4">

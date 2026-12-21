@@ -1,3 +1,4 @@
+import { reload } from 'firebase/auth';
 import { auth } from '../firebase';
 
 export interface ChatMessagePart {
@@ -27,37 +28,68 @@ export async function chatWithAI(
 ): Promise<ChatResponse> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to continue.');
-  const token = await user.getIdToken();
-  let response: Response;
-  try {
-    response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        message,
-        history: history.slice(-20).map(item => ({
-          ...item, parts: [{ text: (item.parts[0]?.text ?? '').slice(0, 8000) }],
-        })),
-        mode,
-        userName,
-      }),
-    });
-  } catch (networkErr: any) {
-    throw new Error(`Network connection error: ${networkErr?.message || 'Could not reach server'}`);
+
+  const postChat = async (forceRefreshToken: boolean) => {
+    const token = await user.getIdToken(forceRefreshToken);
+    let response: Response;
+    try {
+      response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          message,
+          history: history.slice(-20).map(item => ({
+            ...item, parts: [{ text: (item.parts[0]?.text ?? '').slice(0, 8000) }],
+          })),
+          mode,
+          userName,
+        }),
+      });
+    } catch (networkErr: any) {
+      throw new Error(`Network connection error: ${networkErr?.message || 'Could not reach server'}`);
+    }
+
+    // Read response stream EXACTLY ONCE to prevent "body stream already read" TypeError
+    const rawText = await response.text();
+    let data: any = null;
+    if (rawText && rawText.trim().length > 0) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
+      }
+    }
+    return { response, rawText, data };
+  };
+
+  let refreshedForVerification = false;
+  if (!user.emailVerified) {
+    try {
+      await reload(user);
+      refreshedForVerification = true;
+    } catch {
+      // Proceed and let the server return the authoritative message
+    }
   }
 
-  // Read response stream EXACTLY ONCE to prevent "body stream already read" TypeError
-  const rawText = await response.text();
-  let data: any = null;
+  let { response, rawText, data } = await postChat(refreshedForVerification && user.emailVerified);
 
-  if (rawText && rawText.trim().length > 0) {
+  if (
+    response.status === 403 &&
+    !refreshedForVerification &&
+    typeof data?.error === 'string' &&
+    data.error.includes('Verify your email')
+  ) {
     try {
-      data = JSON.parse(rawText);
+      await reload(user);
+      if (user.emailVerified) {
+        ({ response, rawText, data } = await postChat(true));
+      }
     } catch {
-      data = null;
+      // Fall through to normal error handling
     }
   }
 

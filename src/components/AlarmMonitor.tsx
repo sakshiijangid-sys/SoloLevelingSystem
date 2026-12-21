@@ -7,7 +7,6 @@ import { format } from 'date-fns';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldAlert, Zap, Sparkles } from 'lucide-react';
 import ThreeRobotAlert from './ThreeRobotAlert';
-import { showLocalReminderNotification } from '../lib/pushNotifications';
 
 export default function AlarmMonitor() {
   const { user } = useAuth();
@@ -79,6 +78,10 @@ export default function AlarmMonitor() {
     const checkAlarms = () => {
       const now = new Date();
       const currentTime = format(now, 'HH:mm');
+      
+      if (tasks.length > 0 && tasks.some(t => t.reminderTime === currentTime)) {
+         console.log(`[ALARM SYSTEM] Time match found at ${currentTime}. Checking dismissal status...`);
+      }
 
       // Filter for active alarms that haven't been dismissed in this specific minute
       const triggerTask = tasks.find(t => {
@@ -89,12 +92,8 @@ export default function AlarmMonitor() {
       });
 
       if (triggerTask) {
+        console.log("[ALARM SYSTEM] Alarm triggering for task:", triggerTask.text);
         setActiveAlarm(triggerTask);
-        void showLocalReminderNotification(
-          triggerTask.projectName ? `Reminder: ${triggerTask.projectName}` : 'Solo Leveling System Reminder',
-          `${triggerTask.text} (${currentTime})`,
-          triggerTask.projectId ? `/project/${triggerTask.projectId}` : '/today'
-        );
       }
     };
 
